@@ -13,7 +13,7 @@ import Toybox.Time.Gregorian;
 import Toybox.WatchUi;
 import Toybox.Weather;
 
-// Runner Horizon V6 – Sky. Sky/ground split at y=280 (454 coords, scaled by s),
+// Runner Horizon V6.8 – Sky. Sky/ground split at y=280 (454 coords, scaled by s),
 // sun/moon dot travels r=190 arc over horizon, week arc r=212 at bottom.
 // Catppuccin Latte day / Frappé night by sunrise/sunset (Weather API, Koshigaya
 // coords, NOAA fallback). Mauve only: sun/moon dot + week progress (+ low battery).
@@ -93,7 +93,9 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
     // Vector fonts created once in onLayout and cached; onUpdate only looks up.
     function onLayout(dc as Graphics.Dc) as Void {
         var s = dc.getWidth().toFloat() / 454.0;
-        var sizes = [18,20,32,48,60,64,68,72,76,80,84,88,92,96,100];
+        // V6.8: getVectorFont :size is the line height (~1.17 em), so caps are
+        // ~0.61*size. Text sizes bumped ~10% (labels 22, values 36, week 52).
+        var sizes = [18,20,22,32,36,48,52,60,64,68,72,76,80,84,88,92,96,100,104,108,112];
         for (var i = 0; i < sizes.size(); i++) {
             var px = (sizes[i] * s).toNumber();
             try {
@@ -113,9 +115,9 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
         if (DEBUG_CASE < 0) { return; }
         if (DEBUG_CASE == 0) { _ovT = _rise + 240; _ovHour = 6; _ovMin = 50; }
         else if (DEBUG_CASE == 1) { _ovT = (_rise + _set) / 2; _ovHour = 11; _ovMin = 52; }
-        else if (DEBUG_CASE == 2) { _ovT = _set - 540; _ovHour = 16; _ovMin = 20;
+        else if (DEBUG_CASE == 2) { _ovT = _set - 3 * 3600; _ovHour = 13; _ovMin = 30;
             _wxTemp = 5.0; _wxFeel = 2.0; _wxRh = 80; _wxObs = _ovT;
-            _wxFc = [[_ovT + 2400, 80]]; }
+            _wxFc = [[_ovT + 1800, 10], [_ovT + 5400, 40], [_ovT + 9000, 80], [_set - 300, 80]]; }
         else if (DEBUG_CASE == 3) { _ovT = _set + 3 * 3600; _ovHour = 19; _ovMin = 30; }
         else if (DEBUG_CASE == 4) { _ovT = _rise - 4 * 3600; _ovHour = 3; _ovMin = 0; }
         else if (DEBUG_CASE == 5) { _ovT = _set + 3 * 3600; _ovHour = 19; _ovMin = 30; _awake = false; }
@@ -248,16 +250,19 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
 
         var hour = (_ovHour >= 0) ? _ovHour : clock.hour;
         var minute = (_ovHour >= 0) ? _ovMin : clock.min;
-        if (!System.getDeviceSettings().is24Hour) {
+        var hour24 = hour; // V6.8: plan math needs the 24h hour, not the display hour
+        var is24 = System.getDeviceSettings().is24Hour;
+        if (!is24) {
             hour = hour % 12;
             if (hour == 0) { hour = 12; }
         }
-        var timeStr = hour.format("%02d") + ":" + minute.format("%02d");
+        var timeStr = (is24 ? hour.format("%02d") : hour.format("%d")) + ":" + minute.format("%02d");
 
         var lowPower = !_awake;
         if (System has :getDisplayMode) {
             lowPower = (System.getDisplayMode() != System.DISPLAY_MODE_HIGH_POWER);
         }
+        if (DEBUG_CASE == 5) { lowPower = true; } // simulator stays high power
         if (lowPower) { drawAod(dc, s, timeStr, theta, visualDay, minute); return; }
 
         // Palette
@@ -284,24 +289,36 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
 
         // 3. Horizon end labels ABOVE horizon: center y=262, size 20,
         // bottom kept >=8px above horizon y=280 (shift up if font taller)
-        var labelFont = vfont((20*s).toNumber(), Graphics.FONT_XTINY);
+        var labelFont = vfont((22*s).toNumber(), Graphics.FONT_XTINY);
         var lh = fHeight(labelFont);
         var labelYf = 262.0 * s;
         if (labelYf + lh / 2.0 > 272.0 * s) { labelYf = 272.0 * s - lh / 2.0; }
         var labelY = labelYf.toNumber();
+        var leftLabel = fmtEpoch(leftEpoch);
+        var rightLabel = fmtEpoch(rightEpoch);
+        // V6.8: labels moved inward (x 70 / 384) so late-day rain dots near the
+        // arc's foot stay visible and >=10px clear of the labels.
         dc.setColor(overlay2, Graphics.COLOR_TRANSPARENT);
-        dc.drawText((52 * s).toNumber(), labelY, labelFont,
-            fmtEpoch(leftEpoch), Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
-        dc.drawText((402 * s).toNumber(), labelY, labelFont,
-            fmtEpoch(rightEpoch), Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText((70 * s).toNumber(), labelY, labelFont,
+            leftLabel, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText((384 * s).toNumber(), labelY, labelFont,
+            rightLabel, Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
+        // Label boxes [x0, y0, x1, y1]: forecast dots must stay >=10px clear
+        var lw = dc.getTextWidthInPixels(leftLabel, labelFont);
+        var rw = dc.getTextWidthInPixels(rightLabel, labelFont);
+        var labelBoxes = [
+            [70.0 * s, labelY - lh / 2.0, 70.0 * s + lw, labelY + lh / 2.0],
+            [384.0 * s - rw, labelY - lh / 2.0, 384.0 * s, labelY + lh / 2.0]
+        ];
 
         // 4. Sun/moon path (+ weather forecast dots replacing dotted future)
         var wxOk = updateWeather(t);
         drawSunPath(dc, s, theta, visualDay, surface2, overlay0, mauve, sky,
-            wxOk, t, leftEpoch, rightEpoch, sub0);
+            wxOk, t, leftEpoch, rightEpoch, sub0, labelBoxes);
         if (wxOk) {
+            // caption must keep >=10px from both labels
             drawWeatherCaption(dc, s, labelFont, labelY, text, overlay2,
-                t, rightEpoch);
+                t, rightEpoch, 70.0 * s + lw + 10.0 * s, 384.0 * s - rw - 10.0 * s);
         }
 
         // 5. Date letterspaced + low battery
@@ -311,7 +328,7 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
 
         // 6. Time: cap height 150 (center190 -> 115..265, clear of date/horizon)
         var timeFont = null;
-        var tSize = 100;
+        var tSize = 112; // V6.8: +12% (still shrinks to keep dots >=10px clear)
         while (tSize >= 60) {
             var cand = vfont((tSize*s).toNumber(), Graphics.FONT_NUMBER_HOT);
             if (dc.getTextWidthInPixels(timeStr, cand) <= 290.0*s
@@ -330,7 +347,7 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
         dc.setColor(text, Graphics.COLOR_TRANSPARENT);
         dc.drawText((227 * s).toNumber(), (190 * s).toNumber(), timeFont, timeStr, C);
 
-        drawBottom(dc, s, paletteDay, text, sub0, sub1, mauve, ground, shortInfo, hour, minute);
+        drawBottom(dc, s, paletteDay, text, sub0, sub1, mauve, ground, shortInfo, hour24, minute);
     }
 
     // Every forecast dot >=10px from time text rect edge
@@ -360,6 +377,8 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
     }
     // --- Weather (V6.4): cached, null-safe, stale >3h = no weather ---
     private function updateWeather(t as Number) as Boolean {
+        // Debug weather cases keep their injected values
+        if (DEBUG_CASE == 2 || DEBUG_CASE == 6) { return _wxTemp != null; }
         if (t - _wxAt < 300 && _wxAt != 0) {
             return _wxTemp != null && _wxObs > 0 && t - _wxObs <= 10800;
         }
@@ -368,7 +387,7 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
             var cc = Weather.getCurrentConditions();
             if (cc == null || cc.temperature == null || cc.observationTime == null) {
                 _wxTemp = null; _wxObs = -1; _wxFc = [];
-                System.println("WX none");
+                if (DEBUG_CASE >= 0) { System.println("WX none"); }
                 return false;
             }
             var obs = cc.observationTime.value();
@@ -388,8 +407,10 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
                                 && h.precipitationChance != null) {
                             var fe = h.forecastTime.value();
                             _wxFc.add([fe, h.precipitationChance]);
-                            var hi = Gregorian.info(h.forecastTime, Time.FORMAT_SHORT);
-                            log += hi.hour + "h:" + h.precipitationChance + "% ";
+                            if (DEBUG_CASE >= 0) {
+                                var hi = Gregorian.info(h.forecastTime, Time.FORMAT_SHORT);
+                                log += hi.hour + "h:" + h.precipitationChance + "% ";
+                            }
                         }
                     }
                 }
@@ -401,8 +422,10 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
                         if (daily[0].lowTemperature != null) { _wxLow = (daily[0].lowTemperature as Lang.Numeric).toFloat(); }
                     }
                 } catch (e2) {}
-                System.println("WX temp=" + _wxTemp + "C feel=" + _wxFeel
-                    + " rh=" + _wxRh + " obs=" + obs + " fc=[" + log + "]");
+                if (DEBUG_CASE >= 0) {
+                    System.println("WX temp=" + _wxTemp + "C feel=" + _wxFeel
+                        + " rh=" + _wxRh + " obs=" + obs + " fc=[" + log + "]");
+                }
             }
         } catch (e) {
             _wxTemp = null; _wxObs = -1; _wxFc = [];
@@ -418,7 +441,8 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
     }
     private function drawWeatherCaption(dc as Graphics.Dc, s as Float,
             font as Graphics.FontType, y as Number, text as Number,
-            overlay2 as Number, t as Number, rightEpoch as Number) as Void {
+            overlay2 as Number, t as Number, rightEpoch as Number,
+            minX as Float, maxX as Float) as Void {
         if (_wxTemp == null) { return; }
         var part1 = convTemp(_wxTemp).format("%.0f") + "°";
         var suffix = null;
@@ -449,11 +473,10 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
         var part2 = (suffix == null) ? "" : " · " + suffix;
         var w1 = dc.getTextWidthInPixels(part1, font);
         var w2 = dc.getTextWidthInPixels(part2, font);
-        // Keep >=10px clear of side labels (left ends ~52+width, right starts ~402-width);
-        // conservative: caption cluster must fit x in [110,344] (454 coords)
+        // Keep >=10px clear of the side labels: cluster must fit in [minX, maxX]
         if (part2.length() > 0
-                && (227.0 * s - (w1 + w2) / 2.0 < 110.0 * s
-                    || 227.0 * s + (w1 + w2) / 2.0 > 344.0 * s)) {
+                && (227.0 * s - (w1 + w2) / 2.0 < minX
+                    || 227.0 * s + (w1 + w2) / 2.0 > maxX)) {
             part2 = ""; w2 = 0;
         }
         var x = 227.0 * s - (w1 + w2) / 2.0;
@@ -470,7 +493,8 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
     private function drawSunPath(dc as Graphics.Dc, s as Float, theta as Float,
             isDay as Boolean, pastColor as Number, dotColor as Number,
             mauve as Number, bg as Number, wxOk as Boolean, t as Number,
-            leftEpoch as Number, rightEpoch as Number, sub0 as Number) as Void {
+            leftEpoch as Number, rightEpoch as Number, sub0 as Number,
+            labelBoxes as Array) as Void {
         var cx = 227.0 * s; var cy = 280.0 * s; var r = 190.0 * s;
         dc.setPenWidth(2); // passed orbit
         if (theta < 178.0) { // past portion, skip near-zero sweep
@@ -494,6 +518,7 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
                 if (pc >= 60) { dr = 8.0; col = sub0; }
                 else if (pc >= 30) { dr = 5.0; }
                 var p = polar(cx, cy, r, th);
+                if (nearBox(p[0], p[1], dr * s, labelBoxes, 10.0 * s)) { continue; }
                 dc.setColor(col, Graphics.COLOR_TRANSPARENT);
                 dc.fillCircle(p[0].toNumber(), p[1].toNumber(), (dr * s).toNumber());
                 drewDots = true;
@@ -506,7 +531,8 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
             while (a > 2.0) {
                 var end = a - 2.0;
                 if (end < 0.0) { end = 0.0; }
-                if (a - end >= 1.0) {
+                var mid = polar(cx, cy, r, (a + end) / 2.0);
+                if (a - end >= 1.0 && !nearBox(mid[0], mid[1], 2.0 * s, labelBoxes, 10.0 * s)) {
                     dc.drawArc(cx.toNumber(), cy.toNumber(), r.toNumber(),
                         Graphics.ARC_CLOCKWISE, a.toNumber(), end.toNumber());
                 }
@@ -515,6 +541,22 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
         }
         var p = polar(cx, cy, r, theta);
         drawSunMoon(dc, s, p[0], p[1], isDay, mauve, bg, true);
+    }
+
+    // True when a dot of radius dr at (x, y) comes closer than minGap to any box
+    private function nearBox(x as Float, y as Float, dr as Float, boxes as Array,
+            minGap as Float) as Boolean {
+        for (var i = 0; i < boxes.size(); i++) {
+            var b = boxes[i] as Array;
+            var ex = 0.0;
+            if (x < (b[0] as Float)) { ex = (b[0] as Float) - x; }
+            else if (x > (b[2] as Float)) { ex = x - (b[2] as Float); }
+            var ey = 0.0;
+            if (y < (b[1] as Float)) { ey = (b[1] as Float) - y; }
+            else if (y > (b[3] as Float)) { ey = y - (b[3] as Float); }
+            if (Math.sqrt(ex * ex + ey * ey) - dr < minGap) { return true; }
+        }
+        return false;
     }
 
     // Sun: mauve disc r9 + halo ring r14. Moon: crescent (disc minus offset bg disc).
@@ -631,7 +673,9 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
         var wkRaw = compVal(_types[3]);
         var wkUnit = null;
         try { var c = Complications.getComplication(new Complications.Id(_types[3])); if (c != null) { wkUnit = c.unit; } } catch (e) {}
-        System.println("RAW hr=" + hr + " body=" + body + " rec=" + rec + " slp=" + slp + " week=" + wkRaw + " unit=" + wkUnit);
+        if (DEBUG_CASE >= 0) {
+            System.println("RAW hr=" + hr + " body=" + body + " rec=" + rec + " slp=" + slp + " week=" + wkRaw + " unit=" + wkUnit);
+        }
         var recStr = "--";
         if (rec != null && isNum(rec)) { var mins=(rec as Lang.Numeric).toNumber(); recStr=(mins/60).toString()+"h"+(mins%60).format("%02d"); }
         var values=[fmtInt(hr), fmtInt(body), recStr, fmtInt(slp)];
@@ -672,9 +716,9 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
         var wkStr=(wk==null)?"--":wk.format("%.1f");
         var goalStr=(goal==goal.toNumber().toFloat())?goal.toNumber().toString():goal.format("%.1f");
         var suffix="/"+goalStr+" km";
-        var valueFont=vfont((32*s).toNumber(), Graphics.FONT_TINY);
-        var weekFont=vfont((48*s).toNumber(), Graphics.FONT_NUMBER_MILD);
-        var smallFont=vfont((18*s).toNumber(), Graphics.FONT_XTINY);
+        var valueFont=vfont((36*s).toNumber(), Graphics.FONT_TINY);
+        var weekFont=vfont((52*s).toNumber(), Graphics.FONT_NUMBER_MILD);
+        var smallFont=vfont((20*s).toNumber(), Graphics.FONT_XTINY);
         var cols=[82,182,277,372];
         var C=Graphics.TEXT_JUSTIFY_CENTER|Graphics.TEXT_JUSTIFY_VCENTER;
         var bodyLevel=-1.0;
@@ -689,10 +733,20 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
             dc.setColor(sub1,Graphics.COLOR_TRANSPARENT);
             dc.drawText(x,(329*s).toNumber(),valueFont,values[i],C);
         }
-        // Week: baseline 398 right x232; delta center368; /goal center390 (left x237)
+        // V6.8 week row: "17.8 /48 km" centered on x=227, shared baseline y=398.
+        // The plan delta moves to its own line below ("PLAN −3.4") so it no
+        // longer reads like an exponent.
+        var L=Graphics.TEXT_JUSTIFY_LEFT|Graphics.TEXT_JUSTIFY_VCENTER;
         var weekY=398.0*s-(fHeight(weekFont)/2.0-Graphics.getFontDescent(weekFont));
+        var goalY=398.0*s-(fHeight(smallFont)/2.0-Graphics.getFontDescent(smallFont));
+        var wW=dc.getTextWidthInPixels(wkStr,weekFont);
+        var gap=6.0*s;
+        var gW=dc.getTextWidthInPixels(suffix,smallFont);
+        var x0=227.0*s-(wW+gap+gW)/2.0;
         dc.setColor(text,Graphics.COLOR_TRANSPARENT);
-        dc.drawText((232*s).toNumber(),weekY.toNumber(),weekFont,wkStr,Graphics.TEXT_JUSTIFY_RIGHT|Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(x0.toNumber(),weekY.toNumber(),weekFont,wkStr,L);
+        dc.setColor(sub0,Graphics.COLOR_TRANSPARENT);
+        dc.drawText((x0+wW+gap).toNumber(),goalY.toNumber(),smallFont,suffix,L);
         // Week arc + plan tick LAST
         var track=isDay?0xACB0BE:0x51576D;
         var cx=(227*s).toNumber(); var cy=(227*s).toNumber();
@@ -703,22 +757,28 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
             var p=wk/goal; if(p>1.0){p=1.0;}
             if (p>=0.005) { dc.setColor(mauve,Graphics.COLOR_TRANSPARENT); dc.drawArc(cx,cy,(212*s).toNumber(),Graphics.ARC_COUNTER_CLOCKWISE,220,220+(100.0*p).toNumber()); }
         }
-        // Plan tick drawn LAST
+        // Plan tick drawn LAST: short notch sitting on the track (r 205..219, pen 3)
         var kp=(goal>0.0)?planKm/goal:0.0; if(kp>1.0){kp=1.0;} if(kp<0.0){kp=0.0;}
         var ang=220.0+100.0*kp;
-        var p1=polar(227.0*s,227.0*s,196.0*s,ang);
-        var p2=polar(227.0*s,227.0*s,224.0*s,ang);
-        dc.setPenWidth(4); dc.setColor(text,Graphics.COLOR_TRANSPARENT);
+        var p1=polar(227.0*s,227.0*s,205.0*s,ang);
+        var p2=polar(227.0*s,227.0*s,219.0*s,ang);
+        dc.setPenWidth(3); dc.setColor(text,Graphics.COLOR_TRANSPARENT);
         dc.drawLine(p1[0].toNumber(),p1[1].toNumber(),p2[0].toNumber(),p2[1].toNumber());
-        // Delta + goal drawn after arc so nothing can cover them (V6.7)
+        // Plan delta line, centered at x=227, y=416, size 20: "PLAN" Subtext0 + signed km Text
         if (wk!=null) {
             var delta=wk-planKm;
-            var dStr=((delta>=0.0)?"+":"")+delta.format("%.1f");
+            var mag=(delta<0.0)?-delta:delta;
+            var dNum=((delta<-0.05)?"−":"+")+mag.format("%.1f");
+            var dLbl="PLAN ";
+            var lW=dc.getTextWidthInPixels(dLbl,smallFont);
+            var nW=dc.getTextWidthInPixels(dNum,smallFont);
+            var dx0=227.0*s-(lW+nW)/2.0;
+            var dy=(416*s).toNumber();
+            dc.setColor(sub0,Graphics.COLOR_TRANSPARENT);
+            dc.drawText(dx0.toNumber(),dy,smallFont,dLbl,L);
             dc.setColor(text,Graphics.COLOR_TRANSPARENT);
-            dc.drawText((237*s).toNumber(),(368*s).toNumber(),smallFont,dStr,Graphics.TEXT_JUSTIFY_LEFT|Graphics.TEXT_JUSTIFY_VCENTER);
+            dc.drawText((dx0+lW).toNumber(),dy,smallFont,dNum,L);
         }
-        dc.setColor(sub0,Graphics.COLOR_TRANSPARENT);
-        dc.drawText((237*s).toNumber(),(390*s).toNumber(),smallFont,suffix,Graphics.TEXT_JUSTIFY_LEFT|Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
     private function drawAod(dc as Graphics.Dc, s as Float, timeStr as String,
@@ -732,10 +792,15 @@ class KhanhWatchFaceView extends WatchUi.WatchFace {
         dc.drawLine((91 * s).toNumber() + dx, (280 * s).toNumber() + dy,
             (363 * s).toNumber() + dx, (280 * s).toNumber() + dy);
         dc.setColor(0x737994, Graphics.COLOR_TRANSPARENT);
-        var aodFont = pickFont(dc,
-            [Graphics.FONT_NUMBER_HOT, Graphics.FONT_NUMBER_MEDIUM,
-             Graphics.FONT_NUMBER_MILD],
-            timeStr, 110.0, 110.0, 300.0, s);
+        // V6.8: same Roboto Condensed vector face as the awake time, so the
+        // digits don't change typeface on wake; system font only as fallback
+        var aodPx = (100 * s).toNumber();
+        var aodFont = (_fonts[aodPx] != null)
+            ? vfont(aodPx, Graphics.FONT_NUMBER_HOT)
+            : pickFont(dc,
+                [Graphics.FONT_NUMBER_HOT, Graphics.FONT_NUMBER_MEDIUM,
+                 Graphics.FONT_NUMBER_MILD],
+                timeStr, 110.0, 110.0, 300.0, s);
         dc.drawText((227 * s).toNumber() + dx, (190 * s).toNumber() + dy,
             aodFont, timeStr,
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
