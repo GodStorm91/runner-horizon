@@ -1,0 +1,13 @@
+<strings>
+<string id="AppName">Runner Horizon 6.7</string>
+<string id="ThemeTitle">Theme</string>
+<string id="ThemeAuto">Auto Solar (Latte/Frappé)</string>
+<string id="ThemeDark">Frappé (dark)</string>
+<string id="ThemeLight">Latte (light)</string>
+<string id="GoalTitle">Weekly goal (km, 0 = none)</string>
+<string id="DayThemeTitle">Day theme</string>
+<string id="DayThemeLatte">Latte (light day)</string>
+<string id="DayThemeFrappe">Frappé (dark all day)</string>
+<string id="PlanTitle">Weekly plan km (7 days, comma separated)</string>
+<string id="PlanPrompt">e.g. 0,10,8,10,0,8,12 from first day of week</string>
+</strings>

@@ -1,0 +1,17 @@
+# Build output
+bin/
+*.prg
+*.iq
+*.prg.debug.xml
+*-settings.json
+
+# Developer keys - never commit (store updates require the same key; back it up offline)
+developer_key*
+*.pem
+*.der
+*.key
+
+# Local preview renders (curated screenshots live in screenshots/)
+/preview*.png
+
+.DS_Store
