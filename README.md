@@ -8,9 +8,9 @@ travels its arc from sunrise to sunset; at night it becomes a crescent moon
 travelling from sunset to the next sunrise. The ground holds recovery metrics
 and this week's running progress against a per-day plan.
 
-![Runner Horizon V6.7 — Latte / Frappé / AOD](screenshots/preview-v67.png)
+![Runner Horizon V6.8 — day, rain, night, AOD, goal exceeded (simulator)](screenshots/preview-v68.png)
 
-## Features (V6.7)
+## Features (V6.8)
 
 - **Sky / ground layout** split at the horizon, with sunrise/sunset labels and
   the sun/moon position computed from real sunrise/sunset times
@@ -25,11 +25,13 @@ and this week's running progress against a per-day plan.
 - **Recovery row** with monochrome icons: heart rate, Body Battery (icon fills
   to the actual %), recovery time, sleep score. Missing data shows `--`.
 - **Weekly running plan**: set km per day (`weeklyPlanKm`); the bottom arc
-  shows progress, a tick marks where the plan says you should be right now, and
-  a signed delta (`+1.2` / `-3.4`) shows km ahead/behind plan. Weekly distance
+  shows progress, a short notch marks where the plan says you should be right
+  now, and a `PLAN −3.4` / `PLAN +1.2` line under the weekly total shows km
+  behind/ahead of plan (12h and 24h clocks both use the real time). Weekly distance
   comes from the `WEEKLY_RUN_DISTANCE` complication (running only, no walking).
-- **AOD (always-on)**: black background, time, shortened horizon and the
-  sun/moon only, shifted a few pixels each minute against burn-in.
+- **AOD (always-on)**: black background, time (same vector face as the awake
+  time), shortened horizon and the sun/moon only, shifted a few pixels each
+  minute against burn-in.
 - Vector fonts cached once in `onLayout`; layout scales with screen size
   (`s = width / 454`).
 
